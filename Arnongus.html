@@ -1,145 +1,1779 @@
+:Online Werewolf Game:werewolf_online.html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Arnong us</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>マルチ対応・おやすみ人狼オンライン</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons (SVGアイコン用) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
     <style>
         body {
-            margin: 0;
-            overflow: hidden;
-            background-color: #000;
-            font-family: sans-serif;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
         }
-        #info {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            color: white;
-            background: rgba(0, 0, 0, 0.7);
-            padding: 10px;
-            border-radius: 5px;
-            pointer-events: none;
+        /* スクロールバーの非表示 */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+        /* アニメーション効果 */
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 0.8; }
+        }
+        .pulse-bg {
+            animation: pulse-slow 4s infinite;
         }
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
-<body>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col justify-between overflow-x-hidden">
 
-    <div id="info">
-        <h3>3D クルー操作テスト</h3>
-        <p>移動: WASD または 矢印キー</p>
+    <!-- 宇宙の背景エフェクト -->
+    <div class="fixed inset-0 z-0 overflow-hidden pointer-events-none">
+        <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-900/40 via-slate-950 to-slate-950"></div>
+        <div class="absolute top-10 left-10 w-72 h-72 bg-purple-600/10 rounded-full blur-3xl pulse-bg"></div>
+        <div class="absolute bottom-10 right-10 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pulse-bg" style="animation-delay: 2s;"></div>
     </div>
 
-    <script>
-        // --- 1. シーン・カメラ・レンダラーの準備 ---
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x050510); // 宇宙っぽい暗い背景
+    <!-- メインコンテンツコンテナ -->
+    <div id="app" class="relative z-10 flex flex-col min-h-screen w-full max-w-5xl mx-auto px-4 py-4 justify-between">
+        
+        <!-- ヘッダー -->
+        <header class="flex justify-between items-center border-b border-slate-800/80 pb-3 mb-4">
+            <div class="flex items-center gap-2">
+                <div class="bg-indigo-600 p-2 rounded-lg text-white">
+                    <i data-lucide="moon" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-wider text-indigo-200">おやすみ人狼 ONLINE</h1>
+                    <p class="text-[10px] text-slate-400">リアルタイム心理カードゲーム</p>
+                </div>
+            </div>
+            
+            <div id="connectionStatus" class="flex items-center gap-2 px-3 py-1 bg-slate-900/90 rounded-full border border-slate-800 text-xs">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="text-slate-300" id="statusText">オフライン/ボットモード</span>
+            </div>
+        </header>
 
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        // 斜め上からの見下ろし視点（クォータービュー風）
-        camera.position.set(0, 10, 15);
-        camera.lookAt(0, 0, 0);
+        <!-- メイン画面領域 -->
+        <main class="flex-grow flex flex-col justify-center">
+            
+            <!-- 1. トップ画面 (サインイン & モード選択) -->
+            <div id="screenStart" class="w-full max-w-md mx-auto bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl border border-indigo-500/20 shadow-2xl space-y-6">
+                <div class="text-center space-y-2">
+                    <div class="text-5xl">🌌</div>
+                    <h2 class="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-indigo-300 to-purple-400">静かな村へようこそ</h2>
+                    <p class="text-xs text-slate-400">村人に化けた人狼を話し合いで見つけ出そう！</p>
+                </div>
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        document.body.appendChild(renderer.domElement);
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs text-slate-300 font-semibold mb-1">あなたのプレイヤー名</label>
+                        <input type="text" id="inputUsername" maxlength="10" placeholder="プレイヤー名を入力..." 
+                            class="w-full bg-slate-950/90 border border-slate-800 focus:border-indigo-500 rounded-xl px-4 py-3 text-slate-200 text-sm focus:outline-none transition-all">
+                    </div>
 
-        // --- 2. ライト（照明）の追加 ---
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
+                    <div class="grid grid-cols-2 gap-3 pt-2">
+                        <button onclick="startSoloMode()" class="flex flex-col items-center justify-center bg-gradient-to-b from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white p-4 rounded-xl shadow-lg transition-all border border-indigo-400/20">
+                            <i data-lucide="cpu" class="w-8 h-8 mb-2"></i>
+                            <span class="font-bold text-sm">ソロプレイ</span>
+                            <span class="text-[10px] opacity-80 mt-1">AIボットとすぐ対戦</span>
+                        </button>
+                        <button onclick="showOnlineLobbySelector()" class="flex flex-col items-center justify-center bg-gradient-to-b from-slate-800 to-slate-900 hover:from-slate-700 hover:to-slate-800 text-slate-100 p-4 rounded-xl shadow-lg transition-all border border-slate-700">
+                            <i data-lucide="users" class="w-8 h-8 mb-2 text-indigo-400"></i>
+                            <span class="font-bold text-sm">マルチプレイ</span>
+                            <span class="text-[10px] text-slate-400 mt-1">友達と通信プレイ</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(10, 20, 10);
-        scene.add(dirLight);
+            <!-- 2. オンライン・ロビー選択画面 -->
+            <div id="screenOnlineSelector" class="hidden w-full max-w-md mx-auto bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl border border-indigo-500/20 shadow-2xl space-y-6">
+                <div class="flex items-center gap-2 pb-2 border-b border-slate-800">
+                    <button onclick="backToStart()" class="text-slate-400 hover:text-slate-200">
+                        <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                    </button>
+                    <h2 class="text-lg font-bold text-slate-200">マルチプレイ設定</h2>
+                </div>
 
-        // --- 3. ステージ（床）の作成 ---
-        const floorGeo = new THREE.BoxGeometry(30, 0.5, 30);
-        const floorMat = new THREE.MeshStandardMaterial({ color: 0x333344, roughness: 0.8 });
-        const floor = new THREE.Mesh(floorGeo, floorMat);
-        floor.position.y = -0.25;
-        scene.add(floor);
+                <div class="space-y-5">
+                    <!-- 新規ルーム作成 -->
+                    <div class="bg-indigo-950/30 p-4 rounded-xl border border-indigo-500/20">
+                        <h3 class="text-sm font-bold text-indigo-300 mb-2 flex items-center gap-1.5">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i> 新しいルームを作る
+                        </h3>
+                        <p class="text-xs text-slate-400 mb-3">あなたがホストになってルームを新設します。</p>
+                        <button onclick="createNewRoom()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold py-2.5 rounded-lg transition-all">
+                            ルームを新規作成する
+                        </button>
+                    </div>
 
-        // --- 4. クルー（プレイヤー）の作成 ---
-        // まるっとした形は複雑なので、今回は箱を組み合わせてクルーっぽくします
-        const playerGroup = new THREE.Group();
+                    <div class="text-center text-xs text-slate-500 font-semibold">— または —</div>
 
-        // 体（赤いボディ）
-        const bodyGeo = new THREE.BoxGeometry(1.2, 1.8, 1);
-        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff0000 });
-        const body = new THREE.Mesh(bodyGeo, bodyMat);
-        body.position.y = 0.9;
-        playerGroup.add(body);
+                    <!-- 既存ルームへの参加 -->
+                    <div class="bg-slate-950/50 p-4 rounded-xl border border-slate-800">
+                        <h3 class="text-sm font-bold text-slate-300 mb-2 flex items-center gap-1.5">
+                            <i data-lucide="log-in" class="w-4 h-4"></i> 既存のルームに入る
+                        </h3>
+                        <div class="flex gap-2">
+                            <input type="text" id="inputRoomId" placeholder="4桁のルームID" maxlength="4"
+                                class="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-lg px-3 py-2 text-center text-slate-200 font-mono tracking-widest text-lg focus:outline-none">
+                            <button onclick="joinRoom()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold px-4 rounded-lg transition-all shrink-0">
+                                参 加
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
-        // ゴーグル（バイザー）
-        const visorGeo = new THREE.BoxGeometry(0.8, 0.5, 0.3);
-        const visorMat = new THREE.MeshStandardMaterial({ color: 0x88ccff });
-        const visor = new THREE.Mesh(visorGeo, visorMat);
-        visor.position.set(0, 1.1, 0.5); // 前面に配置
-        playerGroup.add(visor);
+            <!-- 3. ルーム待機画面 -->
+            <div id="screenLobby" class="hidden w-full max-w-2xl mx-auto bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl border border-indigo-500/20 shadow-2xl space-y-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-800 gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded font-bold" id="lobbyModeBadge">ソロモード</span>
+                            <h2 class="text-xl font-bold text-slate-200">待機ルーム</h2>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">全員の準備が完了したらゲームが開始できます。</p>
+                    </div>
+                    <div class="flex items-center gap-2 bg-slate-950 px-4 py-2 rounded-xl border border-slate-800" id="lobbyRoomIdContainer">
+                        <span class="text-xs text-slate-400">ROOM ID:</span>
+                        <span class="font-mono text-xl font-bold text-indigo-400 tracking-wider" id="lobbyRoomId">----</span>
+                    </div>
+                </div>
 
-        // バックパック（ボンベ）
-        const bagGeo = new THREE.BoxGeometry(0.8, 1.2, 0.4);
-        const bagMat = new THREE.MeshStandardMaterial({ color: 0xdd0000 });
-        const bag = new THREE.Mesh(bagGeo, bagMat);
-        bag.position.set(0, 0.9, -0.6); // 背面に配置
-        playerGroup.add(bag);
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- 左側：プレイヤーリスト -->
+                    <div class="md:col-span-2 space-y-3">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex justify-between">
+                            <span>参加プレイヤー (<span id="lobbyPlayerCount">0</span>/8)</span>
+                            <span id="lobbyMinPlayerTip" class="text-amber-400/80 lowercase text-[10px]">最低4名必要です</span>
+                        </h3>
+                        <div id="lobbyPlayerList" class="space-y-2 max-h-64 overflow-y-auto pr-1">
+                            <!-- プレイヤーカードがJSで挿入されます -->
+                        </div>
+                    </div>
 
-        scene.add(playerGroup);
+                    <!-- 右側：設定＆スタート操作 -->
+                    <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col justify-between space-y-4">
+                        <div class="space-y-3">
+                            <h4 class="text-xs font-bold text-indigo-300 border-b border-slate-800 pb-1.5 flex items-center gap-1">
+                                <i data-lucide="settings" class="w-3.5 h-3.5"></i> 配役ルール
+                            </h4>
+                            <div class="space-y-2 text-xs text-slate-300" id="lobbyRoleConfig">
+                                <!-- 役職内訳プレビュー -->
+                            </div>
+                        </div>
 
-        // --- 5. キーボード操作の仕組み ---
-        const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+                        <div class="space-y-2">
+                            <button id="btnReady" onclick="toggleReady()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg transition-all text-sm shadow-md flex items-center justify-center gap-2">
+                                <i data-lucide="check-circle" class="w-4 h-4"></i> <span id="btnReadyText">準備完了にする</span>
+                            </button>
+                            <button id="btnStartGame" onclick="requestStartGame()" class="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:hover:bg-indigo-600 text-white font-bold py-2.5 rounded-lg transition-all text-sm shadow-md flex items-center justify-center gap-2" disabled>
+                                <i data-lucide="play" class="w-4 h-4"></i> ゲーム開始 (ホスト)
+                            </button>
+                            <button onclick="leaveLobby()" class="w-full bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs py-1.5 rounded transition-all">
+                                ルームを退室する
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
-        window.addEventListener('keydown', (e) => {
-            if (e.key in keys) keys[e.key] = true;
-        });
+            <!-- 4. メインゲームプレイ画面 -->
+            <div id="screenGame" class="hidden w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                
+                <!-- 左サイド: プレイヤーカードグリッド (lg:col-span-8) -->
+                <div class="lg:col-span-8 flex flex-col justify-between space-y-4">
+                    <!-- フェーズ＆タイマー情報ボード -->
+                    <div class="bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex justify-between items-center shadow-lg relative overflow-hidden">
+                        <!-- 装飾用のアクティブフェーズ色バー -->
+                        <div id="phaseIndicatorBar" class="absolute left-0 top-0 bottom-0 w-1.5 bg-indigo-500"></div>
+                        
+                        <div class="pl-2">
+                            <div class="flex items-center gap-2">
+                                <span id="gameDayCount" class="text-sm font-bold text-indigo-400 bg-indigo-500/10 px-2.5 py-0.5 rounded-full border border-indigo-500/20">1日目</span>
+                                <h3 id="gamePhaseName" class="text-lg font-bold text-slate-100">昼の話し合い</h3>
+                            </div>
+                            <p id="gamePhaseInstruction" class="text-xs text-slate-400 mt-1">みんなで怪しい人を話し合いましょう。</p>
+                        </div>
 
-        window.addEventListener('keyup', (e) => {
-            if (e.key in keys) keys[e.key] = false;
-        });
+                        <!-- タイマー円形風表示 -->
+                        <div class="flex items-center gap-3">
+                            <div class="text-right">
+                                <span class="text-[10px] text-slate-500 uppercase tracking-wider block">残り時間</span>
+                                <span id="gameTimer" class="text-2xl font-mono font-bold text-amber-400">00:00</span>
+                            </div>
+                            <div class="p-2 bg-slate-950 rounded-xl border border-slate-800 text-indigo-400">
+                                <i id="gamePhaseIcon" data-lucide="sun" class="w-6 h-6"></i>
+                            </div>
+                        </div>
+                    </div>
 
-        // --- 6. ゲームループ（毎フレーム実行される処理） ---
-        const speed = 0.15;
+                    <!-- プレイヤー一覧グリッド -->
+                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3" id="gamePlayersGrid">
+                        <!-- プレイヤーカードたちが動的に生成されます -->
+                    </div>
 
-        function animate() {
-            requestAnimationFrame(animate);
+                    <!-- 自分のカード・役職表示 -->
+                    <div id="myRoleCard" class="bg-gradient-to-r from-slate-900 via-indigo-950/20 to-slate-900 border border-indigo-500/30 p-4 rounded-xl flex items-center justify-between shadow-lg">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-full bg-indigo-900/50 border border-indigo-500/40 flex items-center justify-center text-2xl" id="myRoleIcon">
+                                🧑‍🌾
+                            </div>
+                            <div>
+                                <span class="text-[10px] text-indigo-400 uppercase tracking-wider block">あなたの配役</span>
+                                <div class="flex items-center gap-1.5">
+                                    <h4 id="myRoleName" class="text-base font-bold text-slate-100">市民</h4>
+                                    <span id="myRoleStatus" class="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-bold">生存</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right max-w-xs hidden sm:block">
+                            <p id="myRoleDesc" class="text-xs text-slate-400">特別な能力はありません。みんなと協力して、夜の間に怪しい行動をとっていた人狼を特定しましょう。</p>
+                        </div>
+                    </div>
+                </div>
 
-            // 移動ベクトル
-            let moveX = 0;
-            let moveZ = 0;
+                <!-- 右サイド: 操作パネル & チャット (lg:col-span-4) -->
+                <div class="lg:col-span-4 flex flex-col justify-between space-y-4 min-h-[500px]">
+                    <!-- 上部：進行・特殊アクション操作部 -->
+                    <div class="bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex flex-col gap-3 shadow-lg grow-0">
+                        <h4 class="text-xs font-bold text-indigo-400 uppercase tracking-wider border-b border-slate-800 pb-1.5 flex items-center gap-1">
+                            <i data-lucide="activity" class="w-3.5 h-3.5"></i> アクション実行
+                        </h4>
+                        
+                        <div id="actionArea" class="space-y-2 py-1 text-center">
+                            <!-- 現在可能なアクション（投票、占う、守る、眠らせる等）を動的にボタンとして配置します -->
+                            <p class="text-xs text-slate-400">現在選択できるアクションはありません。</p>
+                        </div>
+                    </div>
 
-            if (keys.w || keys.ArrowUp) moveZ -= speed;
-            if (keys.s || keys.ArrowDown) moveZ += speed;
-            if (keys.a || keys.ArrowLeft) moveX -= speed;
-            if (keys.d || keys.ArrowRight) moveX += speed;
+                    <!-- 下部：チャット / ゲームログ (タブ切り替え) -->
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl flex flex-col overflow-hidden shadow-lg h-96">
+                        <!-- タブヘッダー -->
+                        <div class="flex border-b border-slate-800 bg-slate-950/40">
+                            <button onclick="switchTab('chat')" id="tabBtnChat" class="flex-1 py-2.5 text-xs font-bold text-indigo-400 border-b-2 border-indigo-500 flex items-center justify-center gap-1.5">
+                                <i data-lucide="message-square" class="w-3.5 h-3.5"></i> 会話
+                            </button>
+                            <button onclick="switchTab('log')" id="tabBtnLog" class="flex-1 py-2.5 text-xs font-bold text-slate-400 border-b-2 border-transparent flex items-center justify-center gap-1.5">
+                                <i data-lucide="scroll" class="w-3.5 h-3.5"></i> ログ記録
+                            </button>
+                        </div>
 
-            // プレイヤーの位置を更新
-            playerGroup.position.x += moveX;
-            playerGroup.position.z += moveZ;
+                        <!-- コンテンツエリア：チャット -->
+                        <div id="tabContentChat" class="flex-1 flex flex-col justify-between overflow-hidden p-3">
+                            <!-- メッセージ一覧 -->
+                            <div id="chatMessages" class="flex-1 overflow-y-auto space-y-2 pr-1 mb-2 text-xs">
+                                <!-- チャットメッセージが追加されます -->
+                            </div>
+                            <!-- メッセージ入力欄 -->
+                            <div class="flex gap-1 border-t border-slate-800/80 pt-2 shrink-0">
+                                <input type="text" id="chatInput" placeholder="メッセージを入力..." onkeydown="handleChatKeyDown(event)"
+                                    class="flex-grow bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
+                                <button onclick="sendChatMessage()" class="bg-indigo-600 hover:bg-indigo-500 p-2 rounded-lg text-white transition-all shrink-0">
+                                    <i data-lucide="send" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
 
-            // 移動している方向にキャラクターを向かせる
-            if (moveX !== 0 || moveZ !== 0) {
-                const angle = Math.atan2(moveX, moveZ);
-                playerGroup.rotation.y = angle;
+                        <!-- コンテンツエリア：ログ -->
+                        <div id="tabContentLog" class="hidden flex-1 overflow-y-auto p-3 space-y-1.5 text-xs">
+                            <!-- ゲームシステムログが追加されます -->
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- 5. ゲームオーバー結果表示画面 -->
+            <div id="screenResult" class="hidden w-full max-w-md mx-auto bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl border border-indigo-500/20 shadow-2xl space-y-6">
+                <div class="text-center space-y-2">
+                    <div class="text-5xl" id="resultEmoji">🏆</div>
+                    <h2 class="text-2xl font-bold" id="resultWinnerTitle">市民チームの勝利！</h2>
+                    <p class="text-xs text-slate-400" id="resultWinnerSubtitle">すべての人狼を見つけ出し、追放することに成功しました。</p>
+                </div>
+
+                <!-- プレイヤー役職答え合わせ -->
+                <div class="space-y-3">
+                    <h3 class="text-xs font-bold text-slate-400 border-b border-slate-800 pb-1.5">全員の役職結果</h3>
+                    <div id="resultPlayerList" class="space-y-1.5 max-h-48 overflow-y-auto">
+                        <!-- 結果がリストされます -->
+                    </div>
+                </div>
+
+                <div class="pt-2">
+                    <button onclick="returnToLobby()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 rounded-lg transition-all text-sm shadow-md">
+                        待機室に戻る
+                    </button>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- フッター -->
+        <footer class="mt-4 pt-3 border-t border-slate-800/60 text-center text-[10px] text-slate-500 flex flex-col sm:flex-row justify-between gap-2">
+            <div>&copy; 2026 おやすみ人狼 ONLINE. All rights reserved.</div>
+            <div class="flex justify-center gap-3">
+                <span>安全・健康な青少年向けゲーム環境</span>
+                <span>•</span>
+                <span class="hover:underline cursor-pointer" onclick="openRulesModal()">遊び方の説明</span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 遊び方モーダル -->
+    <div id="rulesModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-lg p-6 rounded-2xl shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                <h3 class="text-base font-bold text-indigo-300 flex items-center gap-1">
+                    <i data-lucide="book-open" class="w-4 h-4"></i> おやすみ人狼の遊び方
+                </h3>
+                <button onclick="closeRulesModal()" class="text-slate-400 hover:text-slate-200">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+                <div>
+                    <h4 class="font-bold text-slate-100 mb-1">🎮 ゲーム概要</h4>
+                    <p>平和な村（または宇宙船）に、村人のフリをして紛れ込んだ「人狼」を見つけ出すゲームです。夜になると人狼は村人を1人「おやすみ（退場）」させてしまいます。昼はみんなで話し合い、人狼と思われる人を1人投票で「追放」します。</p>
+                </div>
+
+                <div class="border-t border-slate-800/80 pt-2">
+                    <h4 class="font-bold text-slate-100 mb-1">🎭 役職の紹介</h4>
+                    <ul class="space-y-1.5 pl-2">
+                        <li>🌾 <strong class="text-slate-100">市民</strong>: 特殊能力はありませんが、話し合いの主役です。</li>
+                        <li>🐺 <strong class="text-red-400">人狼</strong>: 毎晩、1人の市民を選択して「おやすみ」状態にします。</li>
+                        <li>🔮 <strong class="text-indigo-400">占い師</strong>: 毎晩、生存者1人を指定し「人狼」か「人狼以外」か見極めます。</li>
+                        <li>🛡️ <strong class="text-emerald-400">騎士</strong>: 毎晩、自分以外の1人を守り、人狼の眠らせ攻撃から守護します。</li>
+                        <li>🤡 <strong class="text-purple-400">狂人</strong>: 人間ですが、人狼の味方です。嘘をついて話し合いをかき乱します。</li>
+                    </ul>
+                </div>
+
+                <div class="border-t border-slate-800/80 pt-2">
+                    <h4 class="font-bold text-slate-100 mb-1">✌️ 勝利条件</h4>
+                    <p class="text-slate-200"><strong>人間チーム:</strong> 全ての人狼を追放すれば勝利！</p>
+                    <p class="text-slate-200"><strong>人狼チーム:</strong> 生存している人狼の人数が、人間チームの生存者数と同数以上になれば勝利！</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- カスタム通知ダイアログ（alert()の代替） -->
+    <div id="customToast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-indigo-500/30 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 transition-all duration-300 opacity-0 pointer-events-none">
+        <div id="toastIcon" class="text-indigo-400">
+            <i data-lucide="info" class="w-4 h-4"></i>
+        </div>
+        <p id="toastMessage" class="text-xs font-semibold text-slate-200"></p>
+    </div>
+
+    <!-- ==================== FIREBASE ＆ ゲームロジック ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, addDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase 設定 ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'werewolf-online-v1';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let isFirebaseActive = false;
+
+        // Firebase環境の判定・初期化
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                isFirebaseActive = true;
+            } catch (e) {
+                console.error("Firebaseの初期化に失敗しました。ローカル/ボットモードで起動します。", e);
             }
-
-            // カメラをプレイヤーに追従させる
-            camera.position.x = playerGroup.position.x;
-            camera.position.z = playerGroup.position.z + 15;
-            camera.lookAt(playerGroup.position);
-
-            renderer.render(scene, camera);
         }
 
-        // 画面サイズが変更されたときの処理
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
+        // --- アプリのグローバル状態管理 ---
+        window.gameState = {
+            mode: 'solo', // 'solo' または 'online'
+            roomId: null,
+            isHost: false,
+            playerUid: null,
+            playerName: 'プレイヤー',
+            players: [], // プレイヤー情報の配列
+            currentPhase: 'lobby', // lobby, night, day_discussion, day_voting, game_over
+            dayCount: 0,
+            timer: 0,
+            winner: null,
+            logs: [],
+            chat: [],
+            selectedTarget: null, // アクションや投票用ターゲット
+            timerInterval: null,
+            myRole: null, // 自分の役職
+            isMyReady: false,
+            activeTab: 'chat', // chat または log
+            unsubscribeRoom: null, // Firebase リアルタイムリスナーの解除用
+        };
+
+        // --- 起動時の処理 ---
+        window.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+
+            // ランダムなデフォルト名をセット
+            const randomId = Math.floor(1000 + Math.random() * 9000);
+            document.getElementById('inputUsername').value = `プレイヤー_${randomId}`;
+
+            // Firebaseのログイン設定 (ルール3準拠)
+            if (isFirebaseActive) {
+                try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    onAuthStateChanged(auth, (usr) => {
+                        if (usr) {
+                            currentUser = usr;
+                            window.gameState.playerUid = usr.uid;
+                            document.getElementById('statusText').innerText = "オンライン準備完了";
+                            document.getElementById('connectionStatus').querySelector('span').className = "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse";
+                        }
+                    });
+                } catch (err) {
+                    console.warn("匿名ログインに失敗しました。", err);
+                }
+            } else {
+                // オフライン用のダミーUIDを生成
+                window.gameState.playerUid = 'local_' + Math.random().toString(36).substring(2, 11);
+            }
         });
 
-        // ループ開始
-        animate();
-    </script>
-</body>
-</html>
+        // --- ルームID生成 ---
+        function generateRoomId() {
+            return Math.floor(1000 + Math.random() * 9000).toString();
+        }
+
+        // --- トースト通知システム (alertを使わない) ---
+        window.showToast = function(message, type = 'info') {
+            const toast = document.getElementById('customToast');
+            const toastMsg = document.getElementById('toastMessage');
+            const toastIcon = document.getElementById('toastIcon');
+
+            toastMsg.innerText = message;
+            
+            // アイコンの切り替え
+            if (type === 'error') {
+                toastIcon.innerHTML = `<i data-lucide="alert-circle" class="w-4 h-4 text-rose-500"></i>`;
+                toast.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-rose-500/50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 transition-all duration-300 opacity-100 translate-y-2";
+            } else if (type === 'success') {
+                toastIcon.innerHTML = `<i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>`;
+                toast.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-emerald-500/50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 transition-all duration-300 opacity-100 translate-y-2";
+            } else {
+                toastIcon.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-indigo-400"></i>`;
+                toast.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-indigo-500/30 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 transition-all duration-300 opacity-100 translate-y-2";
+            }
+            
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-indigo-500/30 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 transition-all duration-300 opacity-0 pointer-events-none";
+            }, 3000);
+        };
+
+        // --- モーダル管理 ---
+        window.openRulesModal = function() {
+            document.getElementById('rulesModal').classList.remove('hidden');
+        };
+        window.closeRulesModal = function() {
+            document.getElementById('rulesModal').classList.add('hidden');
+        };
+
+        // --- 画面切り替え ---
+        function switchScreen(screenId) {
+            document.getElementById('screenStart').classList.add('hidden');
+            document.getElementById('screenOnlineSelector').classList.add('hidden');
+            document.getElementById('screenLobby').classList.add('hidden');
+            document.getElementById('screenGame').classList.add('hidden');
+            document.getElementById('screenResult').classList.add('hidden');
+
+            document.getElementById(screenId).classList.remove('hidden');
+        }
+
+        window.backToStart = function() {
+            switchScreen('screenStart');
+        };
+
+        window.showOnlineLobbySelector = function() {
+            const nameInput = document.getElementById('inputUsername').value.trim();
+            if (!nameInput) {
+                window.showToast("プレイヤー名を入力してください。", "error");
+                return;
+            }
+            window.gameState.playerName = nameInput;
+
+            if (!isFirebaseActive) {
+                window.showToast("現在、接続サーバーが非アクティブなため、ソロプレイ(ボット対戦)のみ遊べます。", "info");
+                return;
+            }
+            switchScreen('screenOnlineSelector');
+        };
+
+        // ==================== ソロプレイ（ボットモード）ロジック ====================
+        
+        // ボットの候補名
+        const botNames = ["アリス", "ボブ", "チャーリー", "デイジー", "イーサン", "フィオナ", "ギャリー", "ヘレン", "アイビー", "ジャック"];
+
+        window.startSoloMode = function() {
+            const nameInput = document.getElementById('inputUsername').value.trim();
+            if (!nameInput) {
+                window.showToast("プレイヤー名を入力してください。", "error");
+                return;
+            }
+            window.gameState.playerName = nameInput;
+            window.gameState.mode = 'solo';
+            window.gameState.isHost = true;
+            window.gameState.roomId = "LOCAL";
+            
+            document.getElementById('lobbyModeBadge').innerText = "ソロモード";
+            document.getElementById('lobbyModeBadge').className = "text-xs bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded font-bold";
+            document.getElementById('lobbyRoomId').innerText = "SOLO";
+            document.getElementById('statusText').innerText = "ソロプレイ中";
+
+            // プレイヤーリストの生成 (自分 + 6人のボット = 7人ゲーム)
+            window.gameState.players = [
+                {
+                    uid: window.gameState.playerUid,
+                    name: window.gameState.playerName,
+                    isHost: true,
+                    isReady: true,
+                    isAlive: true,
+                    isBot: false,
+                    role: null,
+                    voteTarget: null,
+                    nightTarget: null,
+                }
+            ];
+
+            // ボットの追加
+            const shuffledBotNames = [...botNames].sort(() => Math.random() - 0.5);
+            for (let i = 0; i < 6; i++) {
+                window.gameState.players.push({
+                    uid: `bot_${i}`,
+                    name: shuffledBotNames[i],
+                    isHost: false,
+                    isReady: true,
+                    isAlive: true,
+                    isBot: true,
+                    role: null,
+                    voteTarget: null,
+                    nightTarget: null,
+                });
+            }
+
+            renderLobbyPlayers();
+            updateRoleConfigPreview();
+            switchScreen('screenLobby');
+
+            // ソロモードでは全員が準備完了なので開始ボタンを有効化
+            document.getElementById('btnStartGame').removeAttribute('disabled');
+            document.getElementById('btnReady').classList.add('hidden'); // ソロモードでは準備完了ボタン不要
+        };
+
+        // 待機プレイヤー表示の更新
+        function renderLobbyPlayers() {
+            const listContainer = document.getElementById('lobbyPlayerList');
+            listContainer.innerHTML = '';
+            document.getElementById('lobbyPlayerCount').innerText = window.gameState.players.length;
+
+            window.gameState.players.forEach(p => {
+                const isMe = p.uid === window.gameState.playerUid;
+                const card = document.createElement('div');
+                card.className = `flex justify-between items-center px-4 py-3 rounded-xl border transition-all ${
+                    isMe ? 'bg-indigo-950/40 border-indigo-500/40' : 'bg-slate-950/80 border-slate-800'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center font-bold text-slate-300">
+                            ${p.isBot ? '🤖' : '👤'}
+                        </div>
+                        <div>
+                            <span class="text-sm font-semibold">${p.name} ${isMe ? '<span class="text-[10px] text-indigo-400 font-bold">(あなた)</span>' : ''}</span>
+                            ${p.isHost ? '<span class="ml-2 text-[9px] bg-amber-500/20 text-amber-400 border border-amber-500/30 px-1 py-0.2 rounded font-bold">ホスト</span>' : ''}
+                        </div>
+                    </div>
+                    <div>
+                        <span class="text-xs px-2.5 py-1 rounded-full font-bold ${
+                            p.isReady ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'
+                        }">
+                            ${p.isReady ? '完了' : '待機中'}
+                        </span>
+                    </div>
+                `;
+                listContainer.appendChild(card);
+            });
+        }
+
+        // 役職構成案の表示更新
+        function updateRoleConfigPreview() {
+            const count = window.gameState.players.length;
+            const container = document.getElementById('lobbyRoleConfig');
+            
+            const roles = getRolesForPlayerCount(count);
+            const roleCounts = {};
+            roles.forEach(r => roleCounts[r] = (roleCounts[r] || 0) + 1);
+
+            let html = '';
+            if (roleCounts['werewolf']) html += `<div class="flex justify-between"><span>🐺 人狼:</span> <span class="font-bold text-red-400">${roleCounts['werewolf']}人</span></div>`;
+            if (roleCounts['seer']) html += `<div class="flex justify-between"><span>🔮 占い師:</span> <span class="font-bold text-indigo-400">${roleCounts['seer']}人</span></div>`;
+            if (roleCounts['knight']) html += `<div class="flex justify-between"><span>🛡️ 騎士:</span> <span class="font-bold text-emerald-400">${roleCounts['knight']}人</span></div>`;
+            if (roleCounts['madman']) html += `<div class="flex justify-between"><span>🤡 狂人:</span> <span class="font-bold text-purple-400">${roleCounts['madman']}人</span></div>`;
+            if (roleCounts['villager']) html += `<div class="flex justify-between"><span>🌾 市民:</span> <span class="font-bold text-slate-400">${roleCounts['villager']}人</span></div>`;
+
+            container.innerHTML = html;
+        }
+
+        // プレイヤー人数に応じた役職割り当て
+        function getRolesForPlayerCount(count) {
+            if (count <= 4) return ['werewolf', 'seer', 'villager', 'villager'];
+            if (count === 5) return ['werewolf', 'seer', 'knight', 'villager', 'villager'];
+            if (count === 6) return ['werewolf', 'seer', 'knight', 'villager', 'villager', 'villager'];
+            if (count === 7) return ['werewolf', 'werewolf', 'seer', 'knight', 'villager', 'villager', 'villager'];
+            if (count === 8) return ['werewolf', 'werewolf', 'seer', 'knight', 'villager', 'villager', 'villager', 'villager'];
+            if (count === 9) return ['werewolf', 'werewolf', 'seer', 'knight', 'madman', 'villager', 'villager', 'villager', 'villager'];
+            return ['werewolf', 'werewolf', 'seer', 'knight', 'madman', 'villager', 'villager', 'villager', 'villager', 'villager']; // 10人以上
+        }
+
+        // ==================== マルチプレイ（オンラインモード） ====================
+        
+        window.createNewRoom = async function() {
+            if (!isFirebaseActive) return;
+            const rId = generateRoomId();
+            window.gameState.mode = 'online';
+            window.gameState.roomId = rId;
+            window.gameState.isHost = true;
+
+            const myData = {
+                uid: window.gameState.playerUid,
+                name: window.gameState.playerName,
+                isHost: true,
+                isReady: true,
+                isAlive: true,
+                isBot: false,
+                role: null,
+                voteTarget: null,
+                nightTarget: null,
+            };
+
+            const roomData = {
+                roomId: rId,
+                hostUid: window.gameState.playerUid,
+                players: [myData],
+                currentPhase: 'lobby',
+                dayCount: 0,
+                timer: 0,
+                logs: [{ text: `${window.gameState.playerName}が待機室を作成しました。`, time: Date.now() }],
+                chat: [],
+                winner: null,
+                lastUpdated: Date.now()
+            };
+
+            // Rule 1: /artifacts/{appId}/public/data/rooms/{roomId}
+            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', rId);
+            try {
+                await setDoc(roomDocRef, roomData);
+                listenToRoom(rId);
+                
+                document.getElementById('lobbyModeBadge').innerText = "オンライン";
+                document.getElementById('lobbyModeBadge').className = "text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold";
+                document.getElementById('lobbyRoomId').innerText = rId;
+                document.getElementById('btnReady').classList.add('hidden'); // ホストは最初から準備完了
+
+                switchScreen('screenLobby');
+                window.showToast("ルームを作成しました！", "success");
+            } catch (err) {
+                console.error(err);
+                window.showToast("ルーム作成に失敗しました。再試行してください。", "error");
+            }
+        };
+
+        window.joinRoom = async function() {
+            if (!isFirebaseActive) return;
+            const rId = document.getElementById('inputRoomId').value.trim();
+            if (rId.length !== 4) {
+                window.showToast("4桁のルームIDを入力してください。", "error");
+                return;
+            }
+
+            window.gameState.mode = 'online';
+            window.gameState.roomId = rId;
+            window.gameState.isHost = false;
+
+            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', rId);
+            try {
+                const docSnap = await getDoc(roomDocRef);
+                if (!docSnap.exists()) {
+                    window.showToast("ルームが見つかりません。IDを確認してください。", "error");
+                    return;
+                }
+
+                const roomData = docSnap.data();
+                if (roomData.currentPhase !== 'lobby') {
+                    window.showToast("このゲームはすでに開始されています。", "error");
+                    return;
+                }
+                if (roomData.players.length >= 10) {
+                    window.showToast("ルームが満員です。", "error");
+                    return;
+                }
+
+                // 既存プレイヤーか確認
+                const alreadyJoined = roomData.players.some(p => p.uid === window.gameState.playerUid);
+                if (!alreadyJoined) {
+                    const myData = {
+                        uid: window.gameState.playerUid,
+                        name: window.gameState.playerName,
+                        isHost: false,
+                        isReady: false, // ゲストは未準備からスタート
+                        isAlive: true,
+                        isBot: false,
+                        role: null,
+                        voteTarget: null,
+                        nightTarget: null,
+                    };
+                    roomData.players.push(myData);
+                    roomData.logs.push({ text: `${window.gameState.playerName}が参加しました。`, time: Date.now() });
+                    roomData.lastUpdated = Date.now();
+                    await setDoc(roomDocRef, roomData);
+                }
+
+                listenToRoom(rId);
+
+                document.getElementById('lobbyModeBadge').innerText = "オンライン";
+                document.getElementById('lobbyModeBadge').className = "text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold";
+                document.getElementById('lobbyRoomId').innerText = rId;
+                document.getElementById('btnReady').classList.remove('hidden');
+                document.getElementById('btnStartGame').classList.add('hidden'); // ゲストはスタートボタンを非表示
+
+                switchScreen('screenLobby');
+                window.showToast("ルームに参加しました！", "success");
+            } catch (err) {
+                console.error(err);
+                window.showToast("ルームへの参加に失敗しました。", "error");
+            }
+        };
+
+        // ルームデータのリアルタイム監視
+        function listenToRoom(rId) {
+            if (window.gameState.unsubscribeRoom) {
+                window.gameState.unsubscribeRoom();
+            }
+
+            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', rId);
+            window.gameState.unsubscribeRoom = onSnapshot(roomDocRef, (docSnap) => {
+                if (!docSnap.exists()) {
+                    window.showToast("ルームが削除されました。", "error");
+                    leaveLobby();
+                    return;
+                }
+
+                const roomData = docSnap.data();
+                
+                // 1. ローカルGameStateへ反映
+                window.gameState.players = roomData.players;
+                window.gameState.currentPhase = roomData.currentPhase;
+                window.gameState.dayCount = roomData.dayCount;
+                window.gameState.timer = roomData.timer;
+                window.gameState.logs = roomData.logs;
+                window.gameState.chat = roomData.chat;
+                window.gameState.winner = roomData.winner;
+
+                // 自分自身のホスト情報を再確認
+                const meInRoom = roomData.players.find(p => p.uid === window.gameState.playerUid);
+                if (meInRoom) {
+                    window.gameState.isHost = meInRoom.isHost;
+                    window.gameState.isMyReady = meInRoom.isReady;
+                    window.gameState.myRole = meInRoom.role;
+                }
+
+                // 2. フェーズ別UI管理
+                if (window.gameState.currentPhase === 'lobby') {
+                    renderLobbyPlayers();
+                    updateRoleConfigPreview();
+                    
+                    // ホスト向けスタートボタンの活性条件
+                    if (window.gameState.isHost) {
+                        document.getElementById('btnStartGame').classList.remove('hidden');
+                        const allReady = window.gameState.players.every(p => p.isReady);
+                        const minPlayers = window.gameState.players.length >= 4;
+                        if (allReady && minPlayers) {
+                            document.getElementById('btnStartGame').removeAttribute('disabled');
+                        } else {
+                            document.getElementById('btnStartGame').setAttribute('disabled', 'true');
+                        }
+                    } else {
+                        document.getElementById('btnStartGame').classList.add('hidden');
+                        
+                        // ゲストのボタンテキスト
+                        const readyBtnText = document.getElementById('btnReadyText');
+                        if (window.gameState.isMyReady) {
+                            readyBtnText.innerText = "準備中をやめる";
+                            document.getElementById('btnReady').className = "w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 rounded-lg transition-all text-sm shadow-md flex items-center justify-center gap-2";
+                        } else {
+                            readyBtnText.innerText = "準備完了にする";
+                            document.getElementById('btnReady').className = "w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg transition-all text-sm shadow-md flex items-center justify-center gap-2";
+                        }
+                    }
+                } else if (window.gameState.currentPhase === 'game_over') {
+                    showGameOverScreen();
+                } else {
+                    // ゲーム中
+                    initGameUIOnce();
+                    syncGameUI();
+                }
+            }, (error) => {
+                console.error("データ監視エラー:", error);
+            });
+        }
+
+        // 準備完了切り替え (ゲスト用)
+        window.toggleReady = async function() {
+            if (window.gameState.mode === 'solo') return;
+
+            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+            try {
+                const targetState = !window.gameState.isMyReady;
+                const updatedPlayers = window.gameState.players.map(p => {
+                    if (p.uid === window.gameState.playerUid) {
+                        return { ...p, isReady: targetState };
+                    }
+                    return p;
+                });
+
+                await updateDoc(roomDocRef, { 
+                    players: updatedPlayers,
+                    lastUpdated: Date.now()
+                });
+            } catch (err) {
+                console.error(err);
+                window.showToast("準備状況の更新に失敗しました。", "error");
+            }
+        };
+
+        // ルームを退室
+        window.leaveLobby = async function() {
+            if (window.gameState.unsubscribeRoom) {
+                window.gameState.unsubscribeRoom();
+                window.gameState.unsubscribeRoom = null;
+            }
+
+            if (window.gameState.mode === 'online' && window.gameState.roomId) {
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                try {
+                    const docSnap = await getDoc(roomDocRef);
+                    if (docSnap.exists()) {
+                        const roomData = docSnap.data();
+                        const isMeHost = roomData.hostUid === window.gameState.playerUid;
+
+                        if (isMeHost) {
+                            // ホストが抜けたら部屋削除（シンプル化のため）
+                            await setDoc(roomDocRef, {}); // 空にして削除扱いに
+                        } else {
+                            // ゲストならリストから自分を取り除く
+                            const filteredPlayers = roomData.players.filter(p => p.uid !== window.gameState.playerUid);
+                            roomData.players = filteredPlayers;
+                            roomData.logs.push({ text: `${window.gameState.playerName}が退室しました。`, time: Date.now() });
+                            await setDoc(roomDocRef, roomData);
+                        }
+                    }
+                } catch (e) {
+                    console.error("退室処理中のエラー:", e);
+                }
+            }
+
+            // 状態リセット
+            clearInterval(window.gameState.timerInterval);
+            window.gameState.roomId = null;
+            window.gameState.players = [];
+            switchScreen('screenStart');
+        };
+
+        // ==================== ゲーム共通ロジック：開始＆配役 ====================
+        
+        window.requestStartGame = async function() {
+            const count = window.gameState.players.length;
+            if (count < 4) {
+                window.showToast("ゲームを開始するには最低4人のプレイヤーが必要です。", "error");
+                return;
+            }
+
+            // 配役のシャッフル
+            const roleList = getRolesForPlayerCount(count).sort(() => Math.random() - 0.5);
+            const assignedPlayers = window.gameState.players.map((p, idx) => {
+                return {
+                    ...p,
+                    role: roleList[idx],
+                    isAlive: true,
+                    voteTarget: null,
+                    nightTarget: null,
+                };
+            });
+
+            const initialLogs = [
+                { text: "―― 静かな夜がやってきました。全員目を閉じてください。", time: Date.now(), type: 'system' }
+            ];
+
+            if (window.gameState.mode === 'solo') {
+                window.gameState.players = assignedPlayers;
+                window.gameState.currentPhase = 'night';
+                window.gameState.dayCount = 1;
+                window.gameState.timer = 30; // 夜は30秒
+                window.gameState.logs = initialLogs;
+                window.gameState.chat = [];
+                window.gameState.winner = null;
+
+                initGameUIOnce();
+                startLocalTimer();
+                syncGameUI();
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                try {
+                    await updateDoc(roomDocRef, {
+                        players: assignedPlayers,
+                        currentPhase: 'night',
+                        dayCount: 1,
+                        timer: 30,
+                        logs: initialLogs,
+                        chat: [],
+                        winner: null,
+                        lastUpdated: Date.now()
+                    });
+                } catch (err) {
+                    console.error(err);
+                    window.showToast("ゲーム開始に失敗しました。", "error");
+                }
+            }
+        };
+
+        // ゲーム画面レイアウトの初期初期化
+        function initGameUIOnce() {
+            switchScreen('screenGame');
+            
+            // 自分の配役情報を特定
+            const me = window.gameState.players.find(p => p.uid === window.gameState.playerUid);
+            if (me) {
+                window.gameState.myRole = me.role;
+                
+                // 配役のアイコン・説明文をマイルド表現で調整
+                const roleIcon = document.getElementById('myRoleIcon');
+                const roleName = document.getElementById('myRoleName');
+                const roleDesc = document.getElementById('myRoleDesc');
+
+                if (me.role === 'werewolf') {
+                    roleIcon.innerText = "🐺";
+                    roleName.innerText = "人狼 (Werewolf)";
+                    roleName.className = "text-base font-bold text-rose-400";
+                    roleDesc.innerText = "他プレイヤーに隠れて紛れた狼です。毎晩1人を指定して「おやすみ（退場）」させることができます。自分と同チーム（人狼/狂人）以外の市民を追い出しましょう。";
+                } else if (me.role === 'seer') {
+                    roleIcon.innerText = "🔮";
+                    roleName.innerText = "占い師 (Seer)";
+                    roleName.className = "text-base font-bold text-indigo-400";
+                    roleDesc.innerText = "毎晩、生存しているプレイヤー1人を選んで、その人が「人狼」かどうかをこっそり占うことができます。";
+                } else if (me.role === 'knight') {
+                    roleIcon.innerText = "🛡️";
+                    roleName.innerText = "騎士 (Knight)";
+                    roleName.className = "text-base font-bold text-emerald-400";
+                    roleDesc.innerText = "毎晩、自分以外の生存者を1人指定して守ることができます。守られたプレイヤーは、その夜人狼に襲撃されても眠りません。";
+                } else if (me.role === 'madman') {
+                    roleIcon.innerText = "🤡";
+                    roleName.innerText = "狂人 (Madman)";
+                    roleName.className = "text-base font-bold text-purple-400";
+                    roleDesc.innerText = "心は人狼に魅了された狂った人間です。人狼チームが勝てばあなたも勝利ですが、占いや能力上は「市民」と表示されます。話し合いを撹乱しましょう。";
+                } else {
+                    roleIcon.innerText = "🌾";
+                    roleName.innerText = "市民 (Citizen)";
+                    roleName.className = "text-base font-bold text-slate-300";
+                    roleDesc.innerText = "能力を持たない無垢な市民です。昼の話し合いで皆の意見や嘘を見極め、投票によって怪しい人物を追放しましょう。";
+                }
+            }
+        }
+
+        // ==================== ゲーム中の画面同期＆操作 ====================
+        
+        function syncGameUI() {
+            // 1. 基本ヘッダー・フェーズ名表示の変更
+            const phase = window.gameState.currentPhase;
+            const day = window.gameState.dayCount;
+            const indicatorBar = document.getElementById('phaseIndicatorBar');
+            const phaseName = document.getElementById('gamePhaseName');
+            const phaseDesc = document.getElementById('gamePhaseInstruction');
+            const phaseIcon = document.getElementById('gamePhaseIcon');
+
+            document.getElementById('gameDayCount').innerText = `${day}日目`;
+            
+            // 自分の生存確認
+            const me = window.gameState.players.find(p => p.uid === window.gameState.playerUid);
+            const isAlive = me ? me.isAlive : false;
+            
+            const statusBadge = document.getElementById('myRoleStatus');
+            if (isAlive) {
+                statusBadge.innerText = "生存";
+                statusBadge.className = "text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-bold";
+            } else {
+                statusBadge.innerText = "退場（幽霊）";
+                statusBadge.className = "text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 px-1.5 py-0.5 rounded font-bold";
+            }
+
+            // フェーズデザイン切替
+            if (phase === 'night') {
+                indicatorBar.className = "absolute left-0 top-0 bottom-0 w-1.5 bg-violet-600";
+                phaseName.innerText = "夜の行動 (お静かに)";
+                phaseName.className = "text-lg font-bold text-violet-300";
+                phaseDesc.innerText = isAlive ? "それぞれの役職に課せられた秘密のアクションを実行してください。" : "夜のあいだ幽霊チャットで会話できます。";
+                phaseIcon.setAttribute('data-lucide', 'moon');
+                phaseIcon.className = "w-6 h-6 text-violet-400";
+            } else if (phase === 'day_discussion') {
+                indicatorBar.className = "absolute left-0 top-0 bottom-0 w-1.5 bg-amber-500";
+                phaseName.innerText = "昼の話し合い (討論)";
+                phaseName.className = "text-lg font-bold text-amber-300";
+                phaseDesc.innerText = "怪しいと思われる人物や、占い師の発表などを手がかりに話し合いましょう。";
+                phaseIcon.setAttribute('data-lucide', 'sun');
+                phaseIcon.className = "w-6 h-6 text-amber-400";
+            } else if (phase === 'day_voting') {
+                indicatorBar.className = "absolute left-0 top-0 bottom-0 w-1.5 bg-rose-600";
+                phaseName.innerText = "住民投票の開始";
+                phaseName.className = "text-lg font-bold text-rose-300";
+                phaseDesc.innerText = isAlive ? "一番怪しいと思う人物を1人選択して、投票を行ってください。" : "生存者の話し合いと投票を見守りましょう。";
+                phaseIcon.setAttribute('data-lucide', 'check-square');
+                phaseIcon.className = "w-6 h-6 text-rose-400";
+            }
+            lucide.createIcons();
+
+            // 2. タイマー同期
+            updateTimerDisplay();
+
+            // 3. プレイヤーグリッドの描画
+            renderPlayerGrid(isAlive);
+
+            // 4. アクション実行パネルの構築
+            renderActionPanel(isAlive);
+
+            // 5. チャット＆ログの描画
+            renderChatAndLogs();
+        }
+
+        // プレイヤーカード一覧の描画
+        function renderPlayerGrid(isMeAlive) {
+            const grid = document.getElementById('gamePlayersGrid');
+            grid.innerHTML = '';
+
+            window.gameState.players.forEach(p => {
+                const isMe = p.uid === window.gameState.playerUid;
+                const isTargeted = window.gameState.selectedTarget === p.uid;
+                
+                const card = document.createElement('button');
+                card.onclick = () => selectPlayerTarget(p.uid);
+                
+                // 基本のカードスタイル
+                let borderStyle = "border-slate-800 bg-slate-900/60";
+                if (!p.isAlive) {
+                    borderStyle = "border-slate-950 bg-slate-950/40 opacity-50";
+                } else if (isTargeted) {
+                    borderStyle = "border-indigo-500 bg-indigo-950/20 ring-2 ring-indigo-500/50";
+                } else if (isMe) {
+                    borderStyle = "border-indigo-500/40 bg-slate-900/80";
+                }
+
+                // 人狼チーム同士の味方の可視化
+                let teamTagHtml = '';
+                if (p.isAlive && window.gameState.myRole === 'werewolf' && (p.role === 'werewolf' || p.role === 'madman')) {
+                    const tagColor = p.role === 'werewolf' ? 'bg-red-500/20 text-red-400 border-red-500/30' : 'bg-purple-500/20 text-purple-400 border-purple-500/30';
+                    const roleLabel = p.role === 'werewolf' ? '人狼' : '狂人';
+                    teamTagHtml = `<span class="text-[8px] ${tagColor} border px-1 py-0.2 rounded font-bold">${roleLabel}</span>`;
+                }
+
+                card.className = `flex flex-col items-center justify-between p-3 rounded-xl border transition-all text-center h-28 ${borderStyle}`;
+                card.innerHTML = `
+                    <div class="relative">
+                        <!-- アバター -->
+                        <div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-xl shadow-inner">
+                            ${p.isAlive ? (p.isBot ? '🤖' : '👤') : '👻'}
+                        </div>
+                        ${!p.isAlive ? '<span class="absolute -top-1 -right-1 bg-rose-500 text-white rounded-full text-[8px] px-1 font-bold">おやすみ</span>' : ''}
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="text-xs font-bold truncate max-w-[90px]">${p.name} ${isMe ? '<span class="text-[9px] text-indigo-400 font-bold">(私)</span>' : ''}</div>
+                        <div class="flex justify-center gap-1">${teamTagHtml}</div>
+                    </div>
+
+                    <div class="text-[10px] text-slate-400" id="voteMark_${p.uid}">
+                        <!-- 投票マークなどを入れるエリア -->
+                    </div>
+                `;
+
+                grid.appendChild(card);
+            });
+        }
+
+        // プレイヤーをクリックしたときのターゲット選択
+        window.selectPlayerTarget = function(targetUid) {
+            const phase = window.gameState.currentPhase;
+            const me = window.gameState.players.find(p => p.uid === window.gameState.playerUid);
+            if (!me || !me.isAlive) return; // 退場者は選択不可
+            if (targetUid === window.gameState.playerUid && phase === 'night') {
+                // 夜の能力で自分自身を選ぶことは（騎士除き）原則なしとするシンプルな騎士ルール適用
+                const myRole = window.gameState.myRole;
+                if (myRole !== 'seer') {
+                    window.showToast("自分自身をターゲットにすることはできません。", "error");
+                    return;
+                }
+            }
+
+            const targetPlayer = window.gameState.players.find(p => p.uid === targetUid);
+            if (!targetPlayer || !targetPlayer.isAlive) {
+                window.showToast("おやすみ中のプレイヤーは選択できません。", "error");
+                return;
+            }
+
+            window.gameState.selectedTarget = targetUid;
+            syncGameUI();
+        };
+
+        // 操作実行パネルの描画
+        function renderActionPanel(isMeAlive) {
+            const panel = document.getElementById('actionArea');
+            panel.innerHTML = '';
+
+            if (!isMeAlive) {
+                panel.innerHTML = `<p class="text-xs text-rose-400 font-semibold py-2">あなたは現在おやすみ（退場）状態です。幽霊チャットでお喋りしながらゲームを見守りましょう。</p>`;
+                return;
+            }
+
+            const phase = window.gameState.currentPhase;
+            const target = window.gameState.selectedTarget;
+            const targetPlayer = window.gameState.players.find(p => p.uid === target);
+
+            if (phase === 'night') {
+                const myRole = window.gameState.myRole;
+                if (myRole === 'werewolf') {
+                    panel.innerHTML = `
+                        <p class="text-xs text-rose-300 mb-2">誰を眠らせますか？</p>
+                        <p class="text-[10px] text-slate-400 mb-3">選択中の相手: <span class="font-bold text-rose-400">${targetPlayer ? targetPlayer.name : '未選択'}</span></p>
+                        <button onclick="submitNightAction()" ${!target ? 'disabled' : ''} class="w-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 shadow">
+                            <i data-lucide="skull" class="w-3.5 h-3.5"></i> 静かに眠らせる
+                        </button>
+                    `;
+                } else if (myRole === 'seer') {
+                    panel.innerHTML = `
+                        <p class="text-xs text-indigo-300 mb-2">誰の正体を占いますか？</p>
+                        <p class="text-[10px] text-slate-400 mb-3">選択中の相手: <span class="font-bold text-indigo-400">${targetPlayer ? targetPlayer.name : '未選択'}</span></p>
+                        <button onclick="submitNightAction()" ${!target ? 'disabled' : ''} class="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 shadow">
+                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> 正体を占う
+                        </button>
+                    `;
+                } else if (myRole === 'knight') {
+                    panel.innerHTML = `
+                        <p class="text-xs text-emerald-300 mb-2">誰を人狼から守りますか？</p>
+                        <p class="text-[10px] text-slate-400 mb-3">選択中の相手: <span class="font-bold text-emerald-400">${targetPlayer ? targetPlayer.name : '未選択'}</span></p>
+                        <button onclick="submitNightAction()" ${!target ? 'disabled' : ''} class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 shadow">
+                            <i data-lucide="shield" class="w-3.5 h-3.5"></i> 騎士の守護
+                        </button>
+                    `;
+                } else {
+                    panel.innerHTML = `
+                        <p class="text-xs text-slate-400 py-3">人狼たちが行動を起こしています。お静かにお待ちください...</p>
+                        <div class="flex justify-center py-1"><span class="w-2.5 h-2.5 bg-violet-500 rounded-full animate-ping"></span></div>
+                    `;
+                }
+            } else if (phase === 'day_discussion') {
+                panel.innerHTML = `
+                    <p class="text-xs text-slate-300 mb-2">昼の討論中...</p>
+                    <p class="text-[10px] text-slate-400 leading-relaxed mb-1">怪しいプレイヤーについて話し合いましょう。下のチャットボックスで自由に発言可能です。</p>
+                    ${window.gameState.isHost ? `
+                        <button onclick="forceNextPhase()" class="mt-2 w-full bg-slate-800 hover:bg-slate-700 text-amber-400 font-bold py-1.5 rounded text-[11px] border border-slate-700">
+                            投票フェーズへスキップ (ホスト権限)
+                        </button>
+                    ` : ''}
+                `;
+            } else if (phase === 'day_voting') {
+                panel.innerHTML = `
+                    <p class="text-xs text-rose-300 mb-2">誰を追放しますか？ (投票)</p>
+                    <p class="text-[10px] text-slate-400 mb-3">投票先: <span class="font-bold text-rose-400">${targetPlayer ? targetPlayer.name : '未選択'}</span></p>
+                    <button onclick="submitDayVote()" ${!target ? 'disabled' : ''} class="w-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 shadow">
+                        <i data-lucide="check" class="w-3.5 h-3.5"></i> 投票を確定する
+                    </button>
+                `;
+            }
+
+            lucide.createIcons();
+        }
+
+        // ==================== 夜のアクション実行 ====================
+        
+        window.submitNightAction = async function() {
+            const target = window.gameState.selectedTarget;
+            if (!target) return;
+
+            const me = window.gameState.players.find(p => p.uid === window.gameState.playerUid);
+            const myRole = window.gameState.myRole;
+
+            if (myRole === 'seer') {
+                // 占いは即時ローカル解決（もしくはログに残して伝える）
+                const targetPlayer = window.gameState.players.find(p => p.uid === target);
+                const isWolf = targetPlayer.role === 'werewolf';
+                
+                // カスタム通知
+                const resultText = `${targetPlayer.name} は、${isWolf ? '🔴【人狼】' : '🟢【人狼ではない（人間）】'} のようだ。`;
+                window.showToast(resultText, isWolf ? 'error' : 'success');
+                
+                // 個人チャットログに残す
+                addLocalLog(`🔮 占い結果: ${targetPlayer.name} は 「${isWolf ? '人狼' : '人間'}」でした。`, 'seer_result');
+            } else {
+                window.showToast("行動を選択しました。夜明けをお待ちください。", "success");
+            }
+
+            // プレイヤー行動選択データを格納
+            if (window.gameState.mode === 'solo') {
+                const updated = window.gameState.players.map(p => {
+                    if (p.uid === window.gameState.playerUid) {
+                        return { ...p, nightTarget: target };
+                    }
+                    return p;
+                });
+                window.gameState.players = updated;
+                window.gameState.selectedTarget = null;
+                
+                // ソロモードの場合、ボットたちも一瞬で行動を決めるのでフェーズを次に進める
+                checkAndProgressNight();
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                const updatedPlayers = window.gameState.players.map(p => {
+                    if (p.uid === window.gameState.playerUid) {
+                        return { ...p, nightTarget: target };
+                    }
+                    return p;
+                });
+                try {
+                    await updateDoc(roomDocRef, {
+                        players: updatedPlayers,
+                        lastUpdated: Date.now()
+                    });
+                    window.gameState.selectedTarget = null;
+                    
+                    // ホストが全員の夜行動の入力を監視して進める
+                    if (window.gameState.isHost) {
+                        checkAndProgressNight();
+                    }
+                } catch (e) {
+                    console.error(e);
+                    window.showToast("送信に失敗しました。", "error");
+                }
+            }
+        };
+
+        // 夜フェーズ終了チェック＆進める処理
+        function checkAndProgressNight() {
+            // ボットは自動で夜行動を埋める
+            if (window.gameState.mode === 'solo') {
+                window.gameState.players.forEach(p => {
+                    if (p.isBot && p.isAlive) {
+                        const aliveOthers = window.gameState.players.filter(o => o.uid !== p.uid && o.isAlive);
+                        const randomTarget = aliveOthers[Math.floor(Math.random() * aliveOthers.length)].uid;
+                        
+                        if (p.role === 'werewolf') {
+                            // 仲間の狼以外の人間を狙う
+                            const humanTargets = aliveOthers.filter(o => o.role !== 'werewolf');
+                            p.nightTarget = humanTargets.length > 0 ? humanTargets[Math.floor(Math.random() * humanTargets.length)].uid : randomTarget;
+                        } else {
+                            p.nightTarget = randomTarget;
+                        }
+                    }
+                });
+            }
+
+            // 全員の夜行動が揃ったか判定（能力者のみでOK。市民、狂人は不要）
+            const activeAbilityPlayers = window.gameState.players.filter(p => p.isAlive && ['werewolf', 'seer', 'knight'].includes(p.role));
+            const allSubmitted = activeAbilityPlayers.every(p => p.nightTarget !== null);
+
+            // ソロならすぐ、オンラインならホストが定期的に、または提出時に処理
+            if (allSubmitted) {
+                processNightResolution();
+            }
+        }
+
+        // 夜の結果を計算して昼にする
+        async function processNightResolution() {
+            // 誰が人狼に襲われ、誰が守られたかを集計
+            const wolves = window.gameState.players.filter(p => p.isAlive && p.role === 'werewolf');
+            const knights = window.gameState.players.filter(p => p.isAlive && p.role === 'knight');
+
+            // 人狼が眠らせるターゲット(多数決)
+            const wolfVotes = {};
+            wolves.forEach(w => {
+                if (w.nightTarget) wolfVotes[w.nightTarget] = (wolfVotes[w.nightTarget] || 0) + 1;
+            });
+            let attackTarget = null;
+            let maxVotes = 0;
+            for (const t in wolfVotes) {
+                if (wolfVotes[t] > maxVotes) {
+                    maxVotes = wolfVotes[t];
+                    attackTarget = t;
+                }
+            }
+
+            // 騎士が護衛したターゲット
+            const protectedTargets = knights.map(k => k.nightTarget).filter(t => t !== null);
+
+            // 襲撃結果の判定
+            let victimName = "誰も選ばれませんでした";
+            let victimUid = null;
+            if (attackTarget) {
+                const isProtected = protectedTargets.includes(attackTarget);
+                if (!isProtected) {
+                    victimUid = attackTarget;
+                    const victim = window.gameState.players.find(p => p.uid === attackTarget);
+                    victimName = victim ? victim.name : "不明な人物";
+                } else {
+                    victimName = "なし（騎士が守り抜きました！）";
+                }
+            }
+
+            // ログの生成
+            const nextDay = window.gameState.dayCount;
+            const logs = [...window.gameState.logs];
+            logs.push({ text: `―― 朝になりました (${nextDay}日目)`, time: Date.now(), type: 'system' });
+            
+            if (victimUid) {
+                logs.push({ text: `🚨 ${victimName} がぐっすり眠ってしまっており、村から離脱しました。(退場)`, time: Date.now(), type: 'death' });
+            } else {
+                logs.push({ text: `🕊️ 昨夜は誰も眠りませんでした。全員無事です！`, time: Date.now(), type: 'system' });
+            }
+
+            // プレイヤーリストの生存状態更新＆夜行動ターゲットのリセット
+            const nextPlayers = window.gameState.players.map(p => {
+                const isVictim = p.uid === victimUid;
+                return {
+                    ...p,
+                    isAlive: isVictim ? false : p.isAlive,
+                    nightTarget: null,
+                    voteTarget: null // 昼の投票先も念のためクリア
+                };
+            });
+
+            // 勝敗判定
+            const winner = checkWinner(nextPlayers);
+
+            if (window.gameState.mode === 'solo') {
+                window.gameState.players = nextPlayers;
+                window.gameState.logs = logs;
+                
+                if (winner) {
+                    window.gameState.currentPhase = 'game_over';
+                    window.gameState.winner = winner;
+                } else {
+                    window.gameState.currentPhase = 'day_discussion';
+                    window.gameState.timer = 90; // 討論時間は90秒
+                    startLocalTimer();
+                    
+                    // ボットの自動雑談（擬似的なチャット）をトリガー
+                    triggerBotDiscussion();
+                }
+                syncGameUI();
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                try {
+                    await updateDoc(roomDocRef, {
+                        players: nextPlayers,
+                        currentPhase: winner ? 'game_over' : 'day_discussion',
+                        timer: winner ? 0 : 90,
+                        logs: logs,
+                        winner: winner,
+                        lastUpdated: Date.now()
+                    });
+                } catch (err) {
+                    console.error(err);
+                }
+            }
+        }
+
+        // ==================== 昼の話し合いフェーズ ＆ ボット対話 ====================
+        
+        function triggerBotDiscussion() {
+            if (window.gameState.mode !== 'solo') return;
+
+            // 1日目などの早い段階でボットたちが発言するようにシミュレート
+            const aliveBots = window.gameState.players.filter(p => p.isBot && p.isAlive);
+            if (aliveBots.length === 0) return;
+
+            // 誰かが怪しいと疑う発言などのランダムトーク
+            const talkInterval = setInterval(() => {
+                if (window.gameState.currentPhase !== 'day_discussion') {
+                    clearInterval(talkInterval);
+                    return;
+                }
+
+                // ランダムな1人のボットが発言する
+                const speaker = aliveBots[Math.floor(Math.random() * aliveBots.length)];
+                const otherAlive = window.gameState.players.filter(p => p.uid !== speaker.uid && p.isAlive);
+                const randomSuspect = otherAlive[Math.floor(Math.random() * otherAlive.length)];
+
+                let text = "";
+                const phrases = [
+                    `${randomSuspect.name}さん、少し怪しい動きをしてる気がします...`,
+                    `占い師さんは誰を占ったんですか？教えてほしいです！`,
+                    `昨晩は騎士が活躍したのかな？みんな無事でよかった！`,
+                    `私は市民ですので信じてください！`,
+                    `${randomSuspect.name}さんの発言に少し違和感がありますね。`,
+                ];
+
+                // 占い師ボットが本物だと名乗り出る確率
+                if (speaker.role === 'seer' && Math.random() < 0.4) {
+                    const inspected = window.gameState.players.find(p => p.uid !== speaker.uid); // 単純に誰か
+                    const isWolf = inspected.role === 'werewolf';
+                    text = `🔮 私は【占い師】です！昨夜、${inspected.name}さんを占ったところ「${isWolf ? '人狼' : '人間'}」でした！`;
+                } else if (speaker.role === 'werewolf' && Math.random() < 0.3) {
+                    // 人狼が嘘をついて占い師を騙る
+                    const frameTarget = otherAlive.filter(o => o.role !== 'werewolf')[0];
+                    if (frameTarget) {
+                        text = `🔮 騙られます！私が【占い師】です。${frameTarget.name}さんは「人狼」でしたよ！`;
+                    }
+                }
+
+                if (!text) {
+                    text = phrases[Math.floor(Math.random() * phrases.length)];
+                }
+
+                addChatMessage(speaker.name, text, speaker.uid, 'public');
+
+            }, 8000); // 8秒おきにボットが発言
+        }
+
+        // ==================== 昼の投票フェーズ ====================
+        
+        window.submitDayVote = async function() {
+            const target = window.gameState.selectedTarget;
+            if (!target) return;
+
+            window.showToast("投票先を決定しました。", "success");
+
+            if (window.gameState.mode === 'solo') {
+                const updated = window.gameState.players.map(p => {
+                    if (p.uid === window.gameState.playerUid) {
+                        return { ...p, voteTarget: target };
+                    }
+                    return p;
+                });
+                window.gameState.players = updated;
+                window.gameState.selectedTarget = null;
+
+                // ボットたちも自動で投票
+                processBotVotes();
+                processVoteResolution();
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                const updatedPlayers = window.gameState.players.map(p => {
+                    if (p.uid === window.gameState.playerUid) {
+                        return { ...p, voteTarget: target };
+                    }
+                    return p;
+                });
+                try {
+                    await updateDoc(roomDocRef, {
+                        players: updatedPlayers,
+                        lastUpdated: Date.now()
+                    });
+                    window.gameState.selectedTarget = null;
+
+                    if (window.gameState.isHost) {
+                        // ホストが全員の投票完了をチェック
+                        checkAndResolveVotes();
+                    }
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+        };
+
+        // ボットたちの投票をシミュレート
+        function processBotVotes() {
+            window.gameState.players.forEach(p => {
+                if (p.isBot && p.isAlive) {
+                    const aliveOthers = window.gameState.players.filter(o => o.uid !== p.uid && o.isAlive);
+                    // 完全にランダム、もしくは人狼は自分以外をターゲットにする
+                    if (p.role === 'werewolf') {
+                        const humanTargets = aliveOthers.filter(o => o.role !== 'werewolf');
+                        p.voteTarget = humanTargets.length > 0 ? humanTargets[Math.floor(Math.random() * humanTargets.length)].uid : aliveOthers[0].uid;
+                    } else {
+                        p.voteTarget = aliveOthers[Math.floor(Math.random() * aliveOthers.length)].uid;
+                    }
+                }
+            });
+        }
+
+        // オンライン用の全員投票完了監視
+        function checkAndResolveVotes() {
+            const alivePlayers = window.gameState.players.filter(p => p.isAlive);
+            const allVoted = alivePlayers.every(p => p.voteTarget !== null);
+
+            if (allVoted) {
+                processVoteResolution();
+            }
+        }
+
+        // 投票結果の解決
+        async function processVoteResolution() {
+            const alivePlayers = window.gameState.players.filter(p => p.isAlive);
+            
+            // 各プレイヤーが獲得した票数を集計
+            const voteCounts = {};
+            alivePlayers.forEach(p => {
+                if (p.voteTarget) {
+                    voteCounts[p.voteTarget] = (voteCounts[p.voteTarget] || 0) + 1;
+                }
+            });
+
+            // 最多得票者を特定
+            let maxVotes = 0;
+            let exileTargets = [];
+            for (const t in voteCounts) {
+                if (voteCounts[t] > maxVotes) {
+                    maxVotes = voteCounts[t];
+                    exileTargets = [t];
+                } else if (voteCounts[t] === maxVotes) {
+                    exileTargets.push(t);
+                }
+            }
+
+            let exileUid = null;
+            let exileName = "なし";
+            const logs = [...window.gameState.logs];
+
+            if (exileTargets.length === 1) {
+                exileUid = exileTargets[0];
+                const exiled = window.gameState.players.find(p => p.uid === exileUid);
+                exileName = exiled ? exiled.name : "不明な人物";
+                logs.push({ text: `⚖️ 投票の結果、${exileName} が最多得票数(${maxVotes}票)により追放されました。`, time: Date.now(), type: 'system' });
+            } else {
+                // 同票の場合はランダムか追放なし（今回は簡単のために決選投票をスキップし、ランダムで1名決定）
+                exileUid = exileTargets[Math.floor(Math.random() * exileTargets.length)];
+                const exiled = window.gameState.players.find(p => p.uid === exileUid);
+                exileName = exiled ? exiled.name : "不明な人物";
+                logs.push({ text: `⚖️ 得票数が並んだため、厳正なるくじ引きにより ${exileName} が追放されました。`, time: Date.now(), type: 'system' });
+            }
+
+            // 生存情報の更新、およびすべての投票データの初期化
+            const nextPlayers = window.gameState.players.map(p => {
+                const isExiled = p.uid === exileUid;
+                return {
+                    ...p,
+                    isAlive: isExiled ? false : p.isAlive,
+                    voteTarget: null,
+                    nightTarget: null
+                };
+            });
+
+            const winner = checkWinner(nextPlayers);
+            const nextDay = window.gameState.dayCount + 1;
+
+            if (window.gameState.mode === 'solo') {
+                window.gameState.players = nextPlayers;
+                window.gameState.logs = logs;
+
+                if (winner) {
+                    window.gameState.currentPhase = 'game_over';
+                    window.gameState.winner = winner;
+                } else {
+                    window.gameState.currentPhase = 'night';
+                    window.gameState.dayCount = nextDay;
+                    window.gameState.timer = 30; // 夜は30秒
+                    startLocalTimer();
+                    logs.push({ text: `―― 再び静かな夜がやってきました... (${nextDay}日目の夜)`, time: Date.now(), type: 'system' });
+                }
+                syncGameUI();
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                try {
+                    await updateDoc(roomDocRef, {
+                        players: nextPlayers,
+                        currentPhase: winner ? 'game_over' : 'night',
+                        dayCount: winner ? window.gameState.dayCount : nextDay,
+                        timer: winner ? 0 : 30,
+                        logs: logs,
+                        winner: winner,
+                        lastUpdated: Date.now()
+                    });
+                } catch (err) {
+                    console.error(err);
+                }
+            }
+        }
+
+        // ホスト用：スキップボタン
+        window.forceNextPhase = function() {
+            if (window.gameState.currentPhase === 'day_discussion') {
+                if (window.gameState.mode === 'solo') {
+                    window.gameState.currentPhase = 'day_voting';
+                    window.gameState.timer = 45; // 投票制限
+                    startLocalTimer();
+                    syncGameUI();
+                } else {
+                    const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                    updateDoc(roomDocRef, {
+                        currentPhase: 'day_voting',
+                        timer: 45,
+                        lastUpdated: Date.now()
+                    });
+                }
+            }
+        };
+
+        // ==================== 勝敗判定ロジック ====================
+        
+        function checkWinner(playersList) {
+            const wolvesCount = playersList.filter(p => p.isAlive && p.role === 'werewolf').length;
+            const humansCount = playersList.filter(p => p.isAlive && p.role !== 'werewolf').length;
+
+            if (wolvesCount === 0) {
+                return 'villagers'; // 市民（人間）チームの勝利
+            }
+            if (wolvesCount >= humansCount) {
+                return 'werewolves'; // 人狼チームの勝利
+            }
+            return null; // 決着がつかない
+        }
+
+        // ==================== タイマーシステム ====================
+        
+        function startLocalTimer() {
+            clearInterval(window.gameState.timerInterval);
+            window.gameState.timerInterval = setInterval(() => {
+                if (window.gameState.timer > 0) {
+                    window.gameState.timer--;
+                    updateTimerDisplay();
+                } else {
+                    clearInterval(window.gameState.timerInterval);
+                    handleTimerEnd();
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const time = window.gameState.timer;
+            const minutes = Math.floor(time / 60).toString().padStart(2, '0');
+            const seconds = (time % 60).toString().padStart(2, '0');
+            document.getElementById('gameTimer').innerText = `${minutes}:${seconds}`;
+        }
+
+        function handleTimerEnd() {
+            // 時間切れになった場合の自動進行
+            if (window.gameState.isHost) {
+                const phase = window.gameState.currentPhase;
+                if (phase === 'night') {
+                    // 全員夜行動しなかった分をボットと同じようにランダム解決
+                    processNightResolution();
+                } else if (phase === 'day_discussion') {
+                    // 投票フェーズへ強制移行
+                    forceNextPhase();
+                } else if (phase === 'day_voting') {
+                    // 投票未実施の人は棄権 or ランダムで解決
+                    processBotVotes(); // 予期せぬ欠落を補う
+                    processVoteResolution();
+                }
+            }
+        }
+
+        // ==================== チャット ＆ ログ ====================
+        
+        window.switchTab = function(tabName) {
+            window.gameState.activeTab = tabName;
+            
+            const btnChat = document.getElementById('tabBtnChat');
+            const btnLog = document.getElementById('tabBtnLog');
+            const contentChat = document.getElementById('tabContentChat');
+            const contentLog = document.getElementById('tabContentLog');
+
+            if (tabName === 'chat') {
+                btnChat.className = "flex-1 py-2.5 text-xs font-bold text-indigo-400 border-b-2 border-indigo-500 flex items-center justify-center gap-1.5";
+                btnLog.className = "flex-1 py-2.5 text-xs font-bold text-slate-400 border-b-2 border-transparent flex items-center justify-center gap-1.5";
+                contentChat.classList.remove('hidden');
+                contentLog.classList.add('hidden');
+            } else {
+                btnChat.className = "flex-1 py-2.5 text-xs font-bold text-slate-400 border-b-2 border-transparent flex items-center justify-center gap-1.5";
+                btnLog.className = "flex-1 py-2.5 text-xs font-bold text-indigo-400 border-b-2 border-indigo-500 flex items-center justify-center gap-1.5";
+                contentChat.classList.add('hidden');
+                contentLog.classList.remove('hidden');
+            }
+        };
+
+        // 入力キーイベント
+        window.handleChatKeyDown = function(event) {
+            if (event.key === 'Enter') {
+                sendChatMessage();
+            }
+        };
+
+        // メッセージ送信
+        window.sendChatMessage = async function() {
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            // 状況に応じたチャットチャネル判定
+            // 生存者かつ夜＝人狼専用チャット、退場者＝幽霊チャット、昼＝全員チャット
+            let channel = 'public';
+            const me = window.gameState.players.find(p => p.uid === window.gameState.playerUid);
+            const isMeAlive = me ? me.isAlive : false;
+            const phase = window.gameState.currentPhase;
+
+            if (!isMeAlive) {
+                channel = 'dead'; // 幽霊専用
+            } else if (phase === 'night') {
+                if (window.gameState.myRole === 'werewolf') {
+                    channel = 'werewolf'; // 人狼専用
+                } else {
+                    window.showToast("夜間は人狼以外の役職はチャットできません。", "error");
+                    return;
+                }
+            }
+
+            if (window.gameState.mode === 'solo') {
+                addChatMessage(window.gameState.playerName, text, window.gameState.playerUid, channel);
+            } else {
+                // オンライン
+                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window.gameState.roomId);
+                const newChatMsg = {
+                    sender: window.gameState.playerName,
+                    text: text,
+                    uid: window.gameState.playerUid,
+                    channel: channel,
+                    time: Date.now()
+                };
+                const updatedChat = [...window.gameState.chat, newChatMsg];
+                try {
+                    await updateDoc(roomDocRef, {
+                        chat: updatedChat,
+                        lastUpdated: Date.now()
+                    });
+                } catch (e) {
+                    console.error("チャット送信エラー:", e);
+                }
+            }
+
+            input.value = '';
+        };
+
+        // チャットログ追加処理 (ローカル表示用)
+        function addChatMessage(sender, text, uid, channel) {
+            const msg = { sender, text, uid, channel, time: Date.now
