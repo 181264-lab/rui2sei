@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arnong us</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: sans-serif;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px;
+            border-radius: 5px;
+            pointer-events: none;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="info">
+        <h3>3D クルー操作テスト</h3>
+        <p>移動: WASD または 矢印キー</p>
+    </div>
+
+    <script>
+        // --- 1. シーン・カメラ・レンダラーの準備 ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510); // 宇宙っぽい暗い背景
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        // 斜め上からの見下ろし視点（クォータービュー風）
+        camera.position.set(0, 10, 15);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // --- 2. ライト（照明）の追加 ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        // --- 3. ステージ（床）の作成 ---
+        const floorGeo = new THREE.BoxGeometry(30, 0.5, 30);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x333344, roughness: 0.8 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.position.y = -0.25;
+        scene.add(floor);
+
+        // --- 4. クルー（プレイヤー）の作成 ---
+        // まるっとした形は複雑なので、今回は箱を組み合わせてクルーっぽくします
+        const playerGroup = new THREE.Group();
+
+        // 体（赤いボディ）
+        const bodyGeo = new THREE.BoxGeometry(1.2, 1.8, 1);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.position.y = 0.9;
+        playerGroup.add(body);
+
+        // ゴーグル（バイザー）
+        const visorGeo = new THREE.BoxGeometry(0.8, 0.5, 0.3);
+        const visorMat = new THREE.MeshStandardMaterial({ color: 0x88ccff });
+        const visor = new THREE.Mesh(visorGeo, visorMat);
+        visor.position.set(0, 1.1, 0.5); // 前面に配置
+        playerGroup.add(visor);
+
+        // バックパック（ボンベ）
+        const bagGeo = new THREE.BoxGeometry(0.8, 1.2, 0.4);
+        const bagMat = new THREE.MeshStandardMaterial({ color: 0xdd0000 });
+        const bag = new THREE.Mesh(bagGeo, bagMat);
+        bag.position.set(0, 0.9, -0.6); // 背面に配置
+        playerGroup.add(bag);
+
+        scene.add(playerGroup);
+
+        // --- 5. キーボード操作の仕組み ---
+        const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key in keys) keys[e.key] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key in keys) keys[e.key] = false;
+        });
+
+        // --- 6. ゲームループ（毎フレーム実行される処理） ---
+        const speed = 0.15;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 移動ベクトル
+            let moveX = 0;
+            let moveZ = 0;
+
+            if (keys.w || keys.ArrowUp) moveZ -= speed;
+            if (keys.s || keys.ArrowDown) moveZ += speed;
+            if (keys.a || keys.ArrowLeft) moveX -= speed;
+            if (keys.d || keys.ArrowRight) moveX += speed;
+
+            // プレイヤーの位置を更新
+            playerGroup.position.x += moveX;
+            playerGroup.position.z += moveZ;
+
+            // 移動している方向にキャラクターを向かせる
+            if (moveX !== 0 || moveZ !== 0) {
+                const angle = Math.atan2(moveX, moveZ);
+                playerGroup.rotation.y = angle;
+            }
+
+            // カメラをプレイヤーに追従させる
+            camera.position.x = playerGroup.position.x;
+            camera.position.z = playerGroup.position.z + 15;
+            camera.lookAt(playerGroup.position);
+
+            renderer.render(scene, camera);
+        }
+
+        // 画面サイズが変更されたときの処理
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ループ開始
+        animate();
+    </script>
+</body>
+</html>
